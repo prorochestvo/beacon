@@ -11,7 +11,7 @@
 #      from warden when the Pi does not have them yet;
 #   4. clones the dev branch into the state directory and installs the launcher copy;
 #   5. runs the launcher once without the start delay; it posts to Mattermost;
-#   6. installs the cron line at the local time that corresponds to 22:00 UTC.
+#   6. installs the cron line at the local time that corresponds to 23:00 UTC.
 # Then it removes the beacon-doctor cron line from buddy's crontab on warden.
 #
 # The Pi's clock is not necessarily UTC and Ubuntu's cron has no CRON_TZ, so the cron
@@ -147,9 +147,9 @@ if ! "$launcher" --max-delay 0 >>"$state/cron.log" 2>&1; then
 fi
 tail -n 3 "$state/cron.log"
 
-# The local wall-clock time of 22:00 UTC today, in the Pi's own zone.
-hour=$(gnudate -d '22:00 UTC' +%-H)
-minute=$(gnudate -d '22:00 UTC' +%-M)
+# The local wall-clock time of 23:00 UTC today, in the Pi's own zone.
+hour=$(gnudate -d '23:00 UTC' +%-H)
+minute=$(gnudate -d '23:00 UTC' +%-M)
 line="$minute $hour * * * $launcher >>$state/cron.log 2>&1"
 { crontab -l 2>/dev/null | grep -vF "$launcher" || true; printf '%s\n' "$line"; } | crontab -
 echo "cron: $line ($(gnudate +%Z) local time)"
