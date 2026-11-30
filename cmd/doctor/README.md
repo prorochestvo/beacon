@@ -27,7 +27,7 @@ Suggested cadences (host-side `crontab`, times in UTC):
 |--------|---------|---------|
 | `collector` | hourly | `0 * * * *` |
 | `notifier` | every 30 minutes | `*/30 * * * *` |
-| Nightly doctor audit on tomiris-pi | nightly, 22:00 UTC (03:00 GMT+5) | `0 3 * * *` in the Pi's local time |
+| Nightly doctor audit on tomiris-pi | nightly, 23:00 UTC (04:00 GMT+5) | `0 4 * * *` in the Pi's local time |
 
 Tighten `collector` to match your shortest source interval if needed —
 pick whichever is more frequent. `notifier` cadence sets dispatch latency
@@ -221,8 +221,8 @@ make audit ARGS="--all -v"
 ### Nightly audit on tomiris-pi
 
 The `buddy` account on `tomiris-pi` runs the audit nightly from cron at
-22:00 UTC (03:00 GMT+5). The Pi's clock runs on `Asia/Almaty` and its cron has no
-`CRON_TZ`, so the crontab line is written in local time: `0 3 * * *`. The launcher refreshes a dedicated
+23:00 UTC (04:00 GMT+5). The Pi's clock runs on `Asia/Almaty` and its cron has no
+`CRON_TZ`, so the crontab line is written in local time: `0 4 * * *`. The launcher refreshes a dedicated
 `dev` clone, builds `doctor` and `migrator`, migrates a throwaway database, and
 audits its effective source rows. Reports go to the Mattermost channel `~beacon`
 (team `prorochestvo-dev`, server `https://mhub.seilbekskindirov.dev`) through an
@@ -235,7 +235,7 @@ to start without it and exits 1 before the start delay, so `cron.log` shows the
 refusal. Rotating the hook means replacing that line; no reinstall is needed.
 
 Every silent run posts `#DOCTOR nightly: OK` with the number of sources checked
-and the run id. The run starts between 22:00 and 22:30 UTC (03:00-03:30 GMT+5); the OK
+and the run id. The run starts between 23:00 and 23:30 UTC (04:00-04:30 GMT+5); the OK
 post arrives when the run finishes. A missing morning post means the job did not run or
 could not post; `cron.log` says which. A report header (`#DOCTOR audit <date>: ...`) carries
 the GMT+5 calendar day the run started on; run directories keep their UTC names.
