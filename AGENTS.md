@@ -114,6 +114,8 @@ why the multi-week fetch is a separate call (`ForecastRange`, its own table, its
 cadence). Several sources may share one URL and therefore one fetch; that batching is
 load-bearing and easy to break.
 
+**Container image.** The release image (`Dockerfile`) has no Chromium: a source with `fetcher_kind='chromedp'` fails in it, silently from the deploy's point of view. Add Chromium to the image before activating one.
+
 **Storage — skill `beacon-storage`.** **Writes go through `Transaction` (`BEGIN IMMEDIATE`),
 reads through `ReadOnlyTransaction`**: a read on the write path serialises against every
 other read and never says so — including `SQLiteClient.Rollback`, `Ping` and the

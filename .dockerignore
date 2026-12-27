@@ -1,0 +1,7 @@
+.git
+build
+tmp
+logs
+*.sqlite
+.env
+.env.*
