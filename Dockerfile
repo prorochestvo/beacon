@@ -25,4 +25,4 @@ RUN BUILD_OPTIONS="-s -w -X main.BuildVersion=${BUILD_VERSION} -X main.BuildTime
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/web /out/collector /out/notifier /out/migrator /
 USER 10002:10002
-ENTRYPOINT ["/web"]
+CMD ["/web"]
