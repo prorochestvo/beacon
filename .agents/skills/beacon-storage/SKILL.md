@@ -1,6 +1,6 @@
 ---
 name: beacon-storage
-description: Beacon's SQLite storage rules — connection PRAGMAs, the BEGIN IMMEDIATE write / deferred read split, the repository pattern, hot/archive tiering of rate_values and execution_history, source-deletion cascades, the migrator contract and immutable migration filenames, columns that look droppable but are not, historical migration tests, and reading production data from snapshots. Load before writing or reviewing any query in internal/repository or internal/infrastructure/sqlitedb, adding or altering a migration under ./migrations, or touching collection.MaintenanceAgent, sqlitedb.Migrator or RequireMigratedSchema, NewSQLiteClientEx, Transaction/ReadOnlyTransaction, a DSN _pragma= or _txlock setting, RetainRateSource or RemoveRateSource, rate_source_health, weather_forecast_days, or stubSQLiteDBThrough.
+description: Beacon's SQLite storage rules — connection PRAGMAs, the BEGIN IMMEDIATE write / deferred read split, the repository pattern, hot/archive tiering of rate_values and execution_history, source-deletion cascades, the migrator contract and immutable migration filenames, columns that look droppable but are not, historical migration tests, and inspecting the production database and backups through the vault container. Load before writing or reviewing any query in internal/repository or internal/infrastructure/sqlitedb, adding or altering a migration under ./migrations, or touching collection.MaintenanceAgent, sqlitedb.Migrator or RequireMigratedSchema, NewSQLiteClientEx, Transaction/ReadOnlyTransaction, a DSN _pragma= or _txlock setting, RetainRateSource or RemoveRateSource, rate_source_health, weather_forecast_days, or stubSQLiteDBThrough.
 ---
 
 # Beacon storage
@@ -112,9 +112,9 @@ window. Watch for `maintenance: archived N row(s)` with a non-zero N.
 After applying, the migrator calls `Migrator.Verify(ctx)` and exits non-zero when the
 ledger does not account for every embedded migration, or when any migration file is empty
 (`Run` skips empty content silently, so a truncated `.sql` would otherwise be a permanent
-invisible no-op). The `beacon-migrate` unit is `Type=oneshot` with `RemainAfterExit=no`, so
-`systemctl start` propagates that exit code and the release job fails — schema drift
-surfaces at deploy time rather than at the first query against a missing column.
+invisible no-op). The vault deployment runs the migrator before the service uses the updated
+schema, so a migration error stops deployment rather than surfacing at the first query
+against a missing column.
 
 Service binaries (`cmd/web`, `cmd/collector`, `cmd/notifier`, and `cmd/doctor rulegen`) DO
 NOT migrate on startup. They call
@@ -127,24 +127,15 @@ log.Fatalf("schema is behind this build: ... 1 migration(s) not recorded in __sc
 ```
 
 **It compares the whole set, not the row count.** Non-empty is true of every partially
-migrated database, and the release flips the `bin/release` symlink *before* it runs the
-migrator — so for a few seconds the cron binaries resolve to a build newer than the schema.
-Without the comparison they start and die mid-query on the first new column, which is a
-confusing way to learn that the migration has not run yet; an interrupted migrator or a
-hand-rolled deploy lands in the same state with no window at all. The deploy ordering is
-left alone deliberately: migrating first would run the *old* binary against the *new*
-schema for the duration, which is only safe while every migration stays additive.
+migrated database. A partial migration must fail validation before service queries use a
+missing column.
 
 **The check is one-directional, and must stay that way.** A database carrying migrations
-this build does not know about is fine — that is exactly what a rollback to the previous
-artifact looks like, and refusing to start would turn a rollback into an outage. An empty
-migration file is not counted as missing either: it applies nothing, so it is never
-recorded, and that is `Migrator.Verify`'s complaint to make rather than a reason to keep a
-service down.
+this build does not know about is valid after rollback. An empty migration file is not
+counted as missing: it applies nothing and is reported by `Migrator.Verify`.
 
-Schema reconciliation is therefore **deploy-time, not startup-time**: `configs/beacon.service`
-deliberately carries no `ExecStartPre` migrator, and the `beacon-migrate` one-shot unit runs
-as root after the release symlink flips, so the CI deploy user never writes the database.
+Schema reconciliation is deploy-time. Service binaries do not migrate on startup; the vault
+deployment runs `migrator` before it starts the updated service.
 
 Migration files live at `./migrations/*.sql`. Filename convention:
 `<YYYYMM>.<NNN>.<table>.<description>.sql` (e.g.
@@ -212,27 +203,14 @@ make migrate       # applies any pending .sql files (no-op if up to date)
 make run           # starts collector, notifier, web
 ```
 
-## Reading production data
+## Production database and backups
 
-The live DB is root-owned `0600`; the daily gzipped snapshots in `/opt/beacon/backups/` are
-world-readable, so inspection goes through those. `sqlite3 -readonly <snapshot>` **fails**
-with `attempt to write a readonly database (8)` — `journal_mode=WAL` lives in the file
-header, so SQLite wants `-shm`/`-wal` sidecars the backup directory does not allow. Use a
-URI with `immutable=1`, which skips WAL setup:
+The database file lives in the container's configured data directory.
+`BEACON_SQLITEDB_DSN` selects its path. The `Dockerfile` does not set that path; the vault
+compose configuration mounts the data directory.
 
-```
-sqlite3 "file:/opt/beacon/backups/beacon.<YYYYMMDD>.sqlite?immutable=1" "<query>"
-```
+The vault repository's `backup.sh` makes a Python `sqlite3` snapshot, checks it with
+`PRAGMA integrity_check`, and includes it in the Drive archive.
 
-`make db-inspect` does the whole dance (stream, decompress, open locally, so the host needs
-neither `sqlite3` nor scratch space); `ARGS="<sql>"` runs one query instead of opening a
-shell. `make backups` pulls the same snapshot plus the logs into `./backups/`, which is the
-off-host restore point. Both print the snapshot's age, because snapshots are cut at 00:00
-UTC: one older than the last deploy cannot confirm that deploy's migrations.
-
-**Cutting a snapshot on demand needs root on the host**, so it cannot be driven from a
-workstation and has deliberately no Make target: the live DB and `sqlite_dump.sh` are `0600
-root:root`, and the SSH account (`pi5_aide`) has no passwordless sudo. Run
-`/opt/beacon/backups/sqlite_dump.sh` as root, then `make backups` locally. The narrow
-`NOPASSWD` sudoers line that would automate it is documented in `deploy/README.md` and is
-not installed on purpose.
+Use `docker exec` on vault to run `doctor` or `doctor audit` against the container database.
+The audit options and exit codes are in `cmd/doctor/README.md`.

@@ -76,21 +76,10 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -o ./build/notifier ./cmd/notifier
           GOOS=linux GOARCH=amd64 go build -o ./build/migrator ./cmd/migrator
 
-      # No failure notification, deliberately. One lived here and was removed: the
-      # Telegram credentials are configured on the PRIME environment, and a job that
-      # does not declare `environment:` cannot read them — GitHub substitutes empty
-      # strings. The step's own `[ -n "$TOKEN" ] || exit 0` guard then exited 0 on
-      # every run, so it reported success while sending nothing, and a reader
-      # scanning the job would conclude a red run reaches the shared chat.
-      #
-      # It never worked: it was added on 2026-07-14, after the credentials had
-      # already been scoped to PRIME. `if: failure()` also meant it never ran —
-      # this workflow has no failures in its last 60 runs.
-      #
-      # Declaring `environment: PRIME` here is not the fix. This job runs `make
-      # test`, i.e. arbitrary project and dependency code, and PRIME holds
-      # SSH_PRIVATEKEY for the production host. PRIME's `tag: r*` branch policy
-      # would block it on a branch or PR run anyway.
+      # No failure notification, deliberately. PRIME contains Telegram credentials, but
+      # this workflow does not use them. PRIME is not a host deployment environment, and
+      # this workflow does not deploy the image; release.yml publishes it to GHCR for the
+      # vault repository to deploy.
       #
       # A red run is not silent regardless: GitHub emails the actor, and a failing
       # check is visible on the PR. See #118 for the same decision on release.yml.

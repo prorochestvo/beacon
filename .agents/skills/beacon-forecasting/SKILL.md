@@ -28,9 +28,9 @@ package must be built to, not a description of code on disk.
   weigh directional accuracy alongside error metrics. The backtest ships in the same change,
   as subtests of the implementation's `Test*` function; report the metrics table (new model
   + baselines, same window) in chat — numbers, not adjectives.
-- **Profile on real history**: `make backups` pulls production data to
-  `./backups/beacon.sqlite` — use it; don't invent synthetic fixtures when real data is on
-  disk.
+- **Profile on real history**: use the production database through the vault container or
+  its verified backup in the Drive archive; do not invent synthetic fixtures when real data
+  is available.
 - **Dependencies**: the bar is "gonum can't do this cleanly" (AR(p) fits via
   `gonum/mat.Solve` on the lag design matrix — no regression dep needed). New deps are
   proposed in the plan for explicit approval.

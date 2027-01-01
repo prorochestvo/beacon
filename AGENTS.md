@@ -15,7 +15,7 @@ for its subject — this file only keeps the tripwire.
 |---|---|
 | `beacon-collection` | `cmd/collector`, `cmd/doctor`, `rateextractor`, `application/collection`, `infrastructure/weather`, `SourceHealthAgent`, `rate_sources` rows, `BEACON_PROXY_URL` / `options.use_proxy`, weather alert kinds, `ForecastRange`, `forecast_outlook` |
 | `beacon-storage` | any `internal/repository` query, any `./migrations/*.sql`, `MaintenanceAgent`, `sqlitedb.Migrator`, `weather_forecast_days`, reading the production database |
-| `beacon-http-api` | `internal/gateway`, `cmd/web`, `cmd/wasm`, `cmd/web/static`, `configs/nginx.*`, `internal.PublicError`, any `/api/v1/me` or `/api/v1/public` route |
+| `beacon-http-api` | `internal/gateway`, `cmd/web`, `cmd/wasm`, `cmd/web/static`, `internal.PublicError`, any `/api/v1/me` or `/api/v1/public` route |
 | `beacon-forecasting` | `internal/tools/rateforecaster`, `internal/tools/rateanomaly` (load with `knowledge:forecasting`) |
 | `beacon-data-privacy` | any new column on a user-scoped table, anything captured from a Telegram update, any new log field |
 
@@ -89,8 +89,8 @@ operator tooling (LLM rule generation and source auditing).
 Routes are registered in `internal/gateway/`; wire shapes live in `internal/dto`. `GET /ping`
 (alias `/healthz`) is liveness and touches no dependency; `GET /health/check` is readiness and
 probes every dependency for real. Both are unauthenticated. Per-endpoint contracts, the
-forced weather subscriptions and their 409, content-hashed WASM URLs and the nginx location
-ordering they depend on, and Mini App navigation: **skill `beacon-http-api`**.
+forced weather subscriptions and their 409, content-hashed WASM URLs and Mini App
+navigation: **skill `beacon-http-api`**.
 
 Persistence is SQLite through the pure-Go `modernc.org/sqlite` driver (no CGO):
 `foreign_keys=ON` and `busy_timeout=5000` ride on the DSN as `?_pragma=` parameters,
@@ -156,16 +156,15 @@ assertions** — a response was sent at all, its text for a public error, its te
 one. The first is the one that catches a handler returning without writing anything.
 
 **Startup ordering.** Anything that logs or can `log.Fatalf` on bad config belongs in `main`
-*after* the logger exists, never in a package initialiser: the cron wrappers discard stderr,
-so a line emitted earlier is attributable to nothing. Operators grep the marker sequence
+*after* the logger exists, never in a package initialiser. Keep the marker sequence
 `logger -> settings -> dependencies -> repositories -> runners`.
 
-**There is no staging.** An `r_*` tag, prerelease or not, flips the production symlink and
-restarts the service. Tags are cut from `dev`, not `main` — see the working agreement. Do
-not tag casually. Delete the superseded alpha tag, local and remote, once the new one is
-live. An **`s_*` tag runs the gate only** — lint, tests, production-shape build, no host
-contact — for when the full gate will not run locally. Remote hosts are read-freely,
-mutate-never without explicit per-action approval.
+**There is no staging.** An `r_*` tag builds and pushes the container image to GHCR. The
+vault repository deploys that image. Tags are cut from `dev`, not `main` — see the working
+agreement. Do not tag casually. Delete the superseded alpha tag, local and remote, once the
+new one is live. An **`s_*` tag runs the gate only** — lint, tests, production-shape build,
+no host contact — for when the full gate will not run locally. Remote hosts are
+read-freely, mutate-never without explicit per-action approval.
 
 ## Configuration
 
@@ -175,21 +174,17 @@ mutate-never without explicit per-action approval.
 - `BEACON_CHROMIUM_PATH` — optional absolute path to the Chromium/Chrome binary for `fetcher_kind='chromedp'` sources. Read by `cmd/collector` and `cmd/doctor`. When unset, chromedp searches PATH (`chromium`, `chromium-browser`, `google-chrome`, `chrome`).
 - `BEACON_AI_PRIMARY_DSN` (required) and `BEACON_AI_FALLBACK_DSN` (optional) — AI provider DSNs read only by `cmd/doctor rulegen`. See `cmd/doctor/README.md` for the DSN format and provider details.
 
-> The public HTTPS origin of the `cmd/web` server is **not** an env var — see the `--api-dsn` CLI flag on the `cmd/web` binary, baked into the systemd unit's `ExecStart` line.
+> The public HTTPS origin of the `cmd/web` server is **not** an env var — see the `--api-dsn` CLI flag on the `cmd/web` binary, set by the container command.
 
 > Never read or edit `.env` files.
 
-**Deployment.** Immutable `/opt/beacon/artifacts/<VERSION_ID>/` build sets behind a
-`bin/release` channel symlink. **Security boundary**: the CI deploy user may write only under
-`artifacts/` and `bin/`; `.env`, the DB and the base dir are root-owned and out of reach. The
-`release.yml` job (on an `r_*` tag) uploads an artifact set, flips the symlink, migrates via
-the **`beacon-migrate` one-shot unit (root, so the deploy user never writes the DB)**,
-restarts `beacon`, and health-gates on `/health/check` with one-symlink rollback —
-reconciliation is deploy-time, and the service unit has no `ExecStartPre` migrator.
-`make init` provisions the layout, both units, the sudoers grants and the nginx vhost;
-`make deploy-configs` ships later `configs/` changes passwordlessly, except the two sudoers
-files and the installer itself, which stay with `init` because an installer that could
-rewrite its own grant would be passwordless root. See `deploy/README.md`.
+**Deployment.** The `Dockerfile` builds the `web`, `collector`, `notifier` and `migrator`
+binaries into the `ghcr.io/prorochestvo/beacon` image. The release workflow pushes the
+image to GHCR; the vault repository deploys it through `services/beacon/compose.yml`. The
+collector and notifier run as systemd timers on vault through `docker exec`. The vault
+repository's `backup.sh` makes a Python `sqlite3` snapshot, checks its integrity, and stores
+it in the Drive archive. `BEACON_SQLITEDB_DSN` selects the database path in the container's
+mounted data directory.
 
 ## Data & Privacy
 
