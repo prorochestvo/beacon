@@ -1,6 +1,6 @@
 ---
 name: beacon-http-api
-description: Beacon's HTTP surface and browser client — endpoint contracts not obvious from the router code (chart period whitelist, the forced alert rows and their 409, the multi-week days array on /weather/current), Telegram WebApp initData HMAC auth and its single middleware mount, where cmd/web binds and the --api-dsn flag, the PublicError contract and the three assertions every controller error test owes, content-hashed WASM asset URLs and nginx location ordering, and the Mini App's 2x2 navigation. Load before changing anything under internal/gateway, cmd/web, cmd/wasm, cmd/web/static or configs/nginx.*, internal/tools/tgwebapp/initdata.go, middleware.TelegramInitData or routes.MePrefix, internal.PublicError or internal/errors.go, dto.WeatherCurrentItem or WeatherForecastDayItem, or any /api/v1/me or /api/v1/public route.
+description: Beacon's HTTP surface and browser client — endpoint contracts not obvious from the router code (chart period whitelist, the forced alert rows and their 409, the multi-week days array on /weather/current), Telegram WebApp initData HMAC auth and its single middleware mount, where cmd/web binds and the --api-dsn flag, the PublicError contract and the three assertions every controller error test owes, content-hashed WASM asset URLs, and the Mini App's 2x2 navigation. Load before changing anything under internal/gateway, cmd/web, cmd/wasm, cmd/web/static, internal/tools/tgwebapp/initdata.go, middleware.TelegramInitData or routes.MePrefix, internal.PublicError or internal/errors.go, dto.WeatherCurrentItem or WeatherForecastDayItem, or any /api/v1/me or /api/v1/public route.
 ---
 
 # Beacon HTTP API and Mini App
@@ -63,21 +63,19 @@ are written down here.
 
 `--bind` defaults to `127.0.0.1` and `listenAddress()` joins it with `--port`; only an IP
 literal is accepted, and anything else falls back to loopback so a malformed value can
-never widen exposure. Keep it that way: nginx reaches the origin over loopback either way,
-so a wildcard bind buys nothing and publishes an unauthenticated `/health/check` — deployed
-version, uptime, per-dependency status — on every interface the host has. It bound `*:8000`
-for exactly that reason once (#93), and nothing failed; only `ss -ltn` said so. A container
-deployment that must publish the port passes `--bind 0.0.0.0` explicitly.
+never widen exposure. A wildcard bind publishes an unauthenticated `/health/check` —
+deployed version, uptime, and per-dependency status — on every interface. It bound `*:8000`
+for exactly that reason once (#93), and nothing failed; only `ss -ltn` said so. The deployment
+must control which interfaces can reach the container port.
 
 Binding loopback is not what stops a *co-hosted* vhost reaching Beacon — that neighbour
 proxies over loopback too. Only the port or the neighbour's upstream settles that.
 
 **The public HTTPS origin is a CLI flag, not an env var.** `--api-dsn` (format
-`https://<host>/`, parsed by `dsninjector.Parse`) is hardcoded in the systemd unit's
-`ExecStart` line and never in `.env`, so it travels with the deployment rather than with the
-secrets file. `cmd/web/main.go` reads `BEACON_SQLITEDB_DSN` and `BEACON_TELEGRAMBOT_DSN` via
-`dsninjector.Unmarshal(envName)` at startup, from the systemd `EnvironmentFile`; all three
-configs must be present or the binary calls `log.Fatalf`.
+`https://<host>/`, parsed by `dsninjector.Parse`) travels with the container command.
+`cmd/web/main.go` reads `BEACON_SQLITEDB_DSN` and `BEACON_TELEGRAMBOT_DSN` via
+`dsninjector.Unmarshal(envName)` at startup; all required settings must be present or the
+binary calls `log.Fatalf`.
 
 ## Error rendering: what an end user may see
 
@@ -150,19 +148,13 @@ retuned — never re-fires the alert.
 ## Static asset caching
 
 `app.wasm` (~4 MB) and `wasm_exec.js` are served under content-hashed URLs
-(`/app.<8hex>.wasm`, `/wasm_exec.<8hex>.js`) so nginx caches them 7 days immutable. The
-8-hex is the first 4 bytes of SHA-256 over the **raw** (uncompressed) bytes, computed at
+(`/app.<8hex>.wasm`, `/wasm_exec.<8hex>.js`) so clients can cache them for 7 days as
+immutable assets. The 8-hex is the first 4 bytes of SHA-256 over the **raw** (uncompressed) bytes, computed at
 `cmd/web` boot — hashing raw means a gzip-level change alone doesn't bust the URL.
 `cmd/web` rewrites `/app.wasm` and `/wasm_exec.js` to their hashed forms in the in-memory
-HTML for `/`, `/index.html`, `/admin/`, `/admin/index.html`. The Go origin serves a
-pre-built `app.wasm.gz` sibling with `Content-Encoding: gzip`; nginx gzips `wasm_exec.js`
-on the wire.
-
-The nginx regex location in `configs/nginx.beacon_common_settings.conf`
-(`^/(app|wasm_exec)\.[a-f0-9]{8}\.(wasm|js)$`) **must** sit above the catch-all
-`location /` — nginx evaluates regex locations in source order. Unhashed `/app.wasm` /
-`/wasm_exec.js` fall through to `http.FileServer`, so a browser holding stale HTML still
-loads the current bytes.
+HTML for `/`, `/index.html`, `/admin/`, `/admin/index.html`. The Go origin serves a pre-built
+`app.wasm.gz` sibling with `Content-Encoding: gzip`. Unhashed `/app.wasm` and `/wasm_exec.js` still resolve to the current files through
+`http.FileServer`, so a browser holding stale HTML can load current bytes.
 
 ## Frontend
 

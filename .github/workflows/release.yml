@@ -80,13 +80,9 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -o ./build/notifier ./cmd/notifier
           GOOS=linux GOARCH=amd64 go build -o ./build/migrator ./cmd/migrator
 
-      # No failure notification here, deliberately. One was added and then removed:
-      # the Telegram credentials live on the PRIME environment, which this job does
-      # not carry and must not — it runs `make test`, i.e. arbitrary project and
-      # dependency code, and PRIME holds SSH_PRIVATEKEY for the production host. The
-      # step therefore passed its own `[ -n "$TOKEN" ] || exit 0` guard and reported
-      # success while sending nothing, which is worse than an absent step: a reader
-      # scanning the job would conclude alerting was covered.
+      # No failure notification here, deliberately. PRIME contains Telegram credentials,
+      # but this workflow does not use them. PRIME is not a host deployment environment.
+      # This workflow only publishes the image to GHCR; the vault repository deploys it.
       #
       # A failed gate is not silent regardless. GitHub emails the actor who pushed
       # the tag, and every release failure in this project's history has been a gate
